@@ -98,8 +98,6 @@ var inject = function () {
     if (obj.ban) {
       extensionConfig.uploadPassword = extensionConfig.uploadUrl = extensionConfig.webhook = '';
     } else {
-      if (!extensionConfig.webhook)
-        showMessage('アップロードが許可されました');
       extensionConfig.webhook = obj.webhook;
       extensionConfig.uploadUrl = obj.uploadUrl;
       extensionConfig.uploadPassword = obj.uploadPassword;
@@ -214,23 +212,6 @@ var inject = function () {
       name: '同期と発言したら再生中の時間が自動でつく',
       type: 'onoff',
       value: 0
-    },
-    {
-      name: 'アップロード',
-      type: 'separator'
-    },
-    {
-      key: 'confirmUpload',
-      name: 'アップロード時確認する',
-      description: 'OFFにすると中身を確認できずにアップロードされるので気を付けてください。',
-      type: 'onoff',
-      value: 1
-    },
-    {
-      key: 'showImage',
-      name: 'アップロード画像をログに表示',
-      type: 'onoff',
-      value: 1
     },
     {
       name: '読み上げ',
@@ -933,17 +914,6 @@ var inject = function () {
     else
       return `<iframe src="${URL.createObjectURL(new Blob([file], {type: 'text/plain;charset=utf-8'}))}" sandbox></iframe><br>`;
   };
-  var isUploading = false;
-  var displayUploading = uploading => {
-    isUploading = uploading;
-    var inputBox = document.querySelector('.setting-bar-center [type=text]');
-    var smartInputBox = document.querySelector('#smartInput [type=text]');
-    if (!inputBox) {
-      alert('おかしなことが起こった');
-      return;
-    }
-    smartInputBox.placeholder = inputBox.placeholder = (smartInputBox.disabled = inputBox.disabled = uploading) ? 'ファイルをアップロード中...' : '';
-  };
   var processImage = async function (file) {
     const isImage = file.type.startsWith("image/");
     const isHeic = file.type === "image/heic" || file.type === "image/heif";
@@ -986,75 +956,6 @@ var inject = function () {
   
     return new File([blob], "file.jpg", { type: "image/jpeg" });
   };
-  var canUpload = () => !document.getElementsByClassName('photo-select-button').length && /^https:\/\/(?:canary\.)?discord\.com\/api\/webhooks/.test(extensionConfig.webhook);
-  var upload = async file => {
-    try {
-      if (isUploading)
-        return;
-      if (!/^(?:image|video|audio|text)\//.test(file.type)) {
-        showMessage('画像と動画と音声とテキストファイル以外アップロードできません');
-        return;
-      }
-      if (!file.size) {
-        showMessage('ファイルの中身がない');
-        return;
-      }
-      if (!canUpload())
-        return;
-      displayUploading(true);
-      file = await processImage(file);
-      if (extensionConfig.confirmUpload && !await asyncConfirm(getDetailHTML(file) + escapeHTML(file.name) + 'をアップロードしますか？<br><strong style="color:red">アップロードしたファイルは24時間消えないので注意してください</strong>')) {
-        displayUploading(false);
-        return;
-      }
-      var formData = new FormData();
-      formData.append('file', file, file.name.replace(/^[\s\S]*?(\.[^\.]+)?$/, 'file$1'));
-      formData.append('username', Bot?.users?.[Bot.myId]?.fullName);
-      var res = await fetch(extensionConfig.webhook, {method: 'POST', body: formData});
-      var text = await res.text();
-      if (!res.ok)
-        throw new Error('サーバーエラー ' + res.status + ': ' + text.slice(0, 50));
-      var result;
-      try {
-        result = JSON.parse(text);
-      } catch (e) {
-        throw new Error('サーバーエラー ' + text.slice(0, 50));
-      }
-      Bot.comment(result.attachments[0].url);
-      setTimeout(() => fetch(extensionConfig.webhook + '/messages/' + result.id, {method: 'DELETE'}), 60000);
-      displayUploading(false);
-    } catch (err) {
-      alert('アップロード中にエラーが出た\n' + err + '\n' + err.stack);
-      displayUploading(false);
-    }
-  };
-  addEventListener('dragover', e => {
-    if (!(canUpload() && e.dataTransfer.types.includes('Files')))
-      return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  });
-  addEventListener('drop', e => {
-    if (!(canUpload() && e.dataTransfer.types.includes('Files')))
-      return;
-    e.preventDefault();
-    upload(e.dataTransfer.files[0]);
-  });
-  addEventListener('paste', async e => {
-    if (!canUpload())
-      return;
-    if (e.clipboardData.types.includes('Files')) {
-      e.preventDefault();
-      upload(e.clipboardData.files[0]);
-      return;
-    }
-    var text = e.clipboardData.getData('text/plain');
-    if (text.startsWith('data:image/jpeg') || text.startsWith('data:image/png') || text.startsWith('data:image/gif')) {
-      e.preventDefault();
-      var blob = await (await fetch(text)).blob();
-      upload(new File([blob], blob.type.replace('/', '.'), { type: blob.type }));
-    }
-  });
   var logWindow, openLog = function () {
     if (logWindow && !logWindow.closed) {
       logWindow.focus();
@@ -1138,7 +1039,6 @@ textarea{padding:5px;resize:none;font-size:16px}
         .setting-bar-center {width: 50%!important}
         .setting-bar-center .button:last-child{display:none}
       }
-      :has(.photo-select-button) .uploadButton{display:none}
     `;
     if (!extensionConfig.whatifConsole)
       cssText += '#whatifConsoleButton{display:none}';
@@ -1158,8 +1058,6 @@ textarea{padding:5px;resize:none;font-size:16px}
     cssText += extensionConfig.oldSmartMode ? '#extensionMenu,#logWindowButton,.setting-bar-center{display:none}#smartInput{display:flex}.log-container *{-webkit-text-size-adjust: 100% !important;text-size-adjust: 100% !important;font-size:var(--smart-log-size)!important;vertical-align: text-bottom!important}' : '#characterController,#smartInput{display:none}';
     if (!extensionConfig.oldSmartMode && !extensionConfig.showSilence)
       cssText += '#silence,[for=silence]{display:none}';
-    if (!canUpload())
-      cssText += '.uploadButton{display:none}';
     cssText += extensionConfig.showImage
       ? '[data-img]{display:inline-block;background-repeat:no-repeat;background-size:contain;background-color:#fff;border:1px solid #000;box-sizing:content-box}.log-row:has([data-img]){flex:none;height:fit-content;max-height:200px}[data-img] *{display:none}'
       : '[data-img]{background-image:none!important}';
@@ -1879,24 +1777,8 @@ textarea{padding:5px;resize:none;font-size:16px}
   document.addEventListener('keyup', e => clearInterval(keyControlTimer));
   var sendParam = param => Bot.set({param});
   var settingBarCenters = document.getElementsByClassName('setting-bar-center');
-  var file = createElement('input', {
-    type: 'file',
-    onchange: e => {
-      upload(e.target.files[0]);
-      e.target.value = '';
-    }
-  });
-  var uploadButton = createElement('button', {
-    type: 'button',
-    className: 'uploadButton',
-    textContent: '＋',
-    style: 'width:44px;height:100%;font-size:20px;border:1px solid;background:none;color:inherit;cursor:pointer;flex-shrink:0',
-    onclick: () => file.click()
-  });
   addEventListener('load', () => {
     var observer = new MutationObserver(() => {
-      if (!document.contains(uploadButton))
-        settingBarCenters[0]?.firstElementChild?.prepend(uploadButton);
       if (extensionConfig.showImage)
         Array.from(document.body.querySelectorAll('[href^="https://cdn.discordapp.com/attachments/1328162542463483994/"]:not([data-youtube],[data-img])')).forEach(a => {
           if (!/\.(?:png|jpe?g|gif|bmp|webp)\?/i.test(a.href))
@@ -1995,7 +1877,7 @@ textarea{padding:5px;resize:none;font-size:16px}
     }));
     div.append(createElement('span', {id:'extensionMessage'}));
     document.body.firstElementChild.before(div);
-    document.getElementById('extensionMessage').innerHTML = '<a href="https://iwamizawa-software.github.io/astral-omega-extension/docs/uploader.html" target="_blank">アップローダーを引き続き使いたい方はクリック</a>';
+    document.getElementById('extensionMessage').innerHTML = '';
     checkWebhook();
     querySelectorAsync('.panel-container').then(element => {
       var inputContainer = createElement('div', {id: 'smartInput'});
@@ -2018,12 +1900,6 @@ textarea{padding:5px;resize:none;font-size:16px}
       document.body.style.setProperty('--smart-log-size', 9 * Math.max(1, 1000 / defaultWidth) + 'px');
       input.setAttribute('style', 'flex-grow:1;font-size:' + smartSize);
       inputContainer.append(input);
-      input.before(createElement('button', {
-        className: 'uploadButton',
-        textContent: '＋',
-        onclick: e => file.click(),
-        style: 'font-size:' + smartSize
-      }));
       var statCommentButton = createElement('button', {
         id: 'toggleStatCommentMobile',
         textContent: '🔈',
@@ -2149,24 +2025,6 @@ textarea{padding:5px;resize:none;font-size:16px}
     }
   }, {once: true});
   document.addEventListener('beforeunload', () => silence?.pause());
-  var onerror = text => {
-    if (extensionConfig.webhook)
-      fetch(extensionConfig.webhook, { method : 'POST', headers : {'Content-Type' : 'application/json'}, body : JSON.stringify({username: Bot?.users?.[Bot.myId]?.fullName, content: text})}).catch(e => e);
-  };
-  addEventListener('unhandledrejection', event => {
-    if (event.reason?.constructor === Event)
-      return;
-    if (event.reason)
-      onerror('' + event.reason);
-    else
-      console.log(event);
-  });
-  addEventListener('error', event => {
-    if (event.error)
-      onerror('' + event.error);
-    else
-      console.log(event);
-  });
 };
 try {
   inject();
