@@ -545,7 +545,7 @@ var inject = function () {
       if (/^(\d+)｜([^｜]+)｜(.+)$/.test(user.stat)) {
         var currentCard = RegExp.$2;
         var currentNumber = toNumber(currentCard);
-        if (RegExp.$1 === '0') {
+        if (RegExp.$1 === '0' || RegExp.$1 === '52') {
           Array.from(document.querySelectorAll('#gameWindow td')).forEach(td => td.className = '');
         } else {
           var currentCell = document.getElementById('playingcard' + currentNumber);
